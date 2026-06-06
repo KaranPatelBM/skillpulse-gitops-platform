@@ -373,13 +373,13 @@ You will need installed locally:
 
 ## Step 1 — Fork the repo
 
-Go to `github.com/LondheShubham153/github-actions-kubernetes-masterclass` and click "Fork." This creates `github.com/<your-username>/github-actions-kubernetes-masterclass`.
+Go to `https://github.com/KaranPatelBM/skillpulse-gitops-platforms` and click "Fork." This creates `github.com/<your-username>/skillpulse-gitops-platforms`.
 
 Then clone *your fork* locally:
 
 ```bash
-git clone git@github.com:<your-username>/github-actions-kubernetes-masterclass.git
-cd github-actions-kubernetes-masterclass
+git clone git@github.com:<your-username>/skillpulse-gitops-platforms.git
+cd skillpulse-gitops-platforms
 ```
 
 ## Step 2 — Run it locally first
@@ -770,6 +770,6 @@ gh secret set NAME --body "value" # create or update a secret
 
 Everything in this guide lives at:
 
-> **github.com/LondheShubham153/github-actions-kubernetes-masterclass**
+> **github.com/KaranPatelBM/skillpulse-gitops-platform**
 
 Fork it, build it, break it, fix it. That is how this becomes yours.
