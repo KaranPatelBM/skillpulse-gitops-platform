@@ -1,0 +1,69 @@
+services:
+  db:
+    container_name: skillpulse-db
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: skillpulse
+      MYSQL_USER: skillpulse
+      MYSQL_PASSWORD: skillpulse123
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - skillpulse
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    
+  backend:
+    container_name: skillpulse-backend
+    image: karanpatelbm2000/skillpulse-backend:${IMAGE_TAG}
+    restart: unless-stopped
+    networks:
+      - skillpulse
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: skillpulse
+      DB_PASSWORD: skillpulse123
+      DB_NAME: skillpulse
+      PORT: "8080"
+  
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    container_name: skillpulse-frontend
+    image: karanpatelbm2000/skillpulse-frontend:${IMAGE_TAG}
+    restart: unless-stopped
+    networks:
+      - skillpulse
+    ports:
+      - "80:8084"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  mysql_data:
+
+networks:
+  skillpulse:

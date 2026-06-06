@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql-policy
+  namespace: skillpulse-prod
+spec:
+  podSelector:
+    matchLabels:
+      app: mysql                 # applies to mysql pods only
+
+  policyTypes:
+    - Ingress
+    - Egress
+
+  ingress:
+    - from:
+      - podSelector:
+          matchLabels:
+            app: backend         # ONLY accept traffic from backend pods
+
+  egress: []                     # mysql talks to absolutely nothing

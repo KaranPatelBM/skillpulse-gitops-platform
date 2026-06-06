@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: skillpulse-prod
+  labels:
+    app: mysql
+    environment: prod
+    app.kubernetes.io/name: mysql
+    app.kubernetes.io/part-of: skillpulse
+    app.kubernetes.io/environment: prod
+
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 3306
+      protocol: TCP
+      targetPort: mysql
+      name: mysql
+  selector:
+    app: mysql

@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-policy
+  namespace: skillpulse-dev
+spec:
+  podSelector:
+    matchLabels:
+      app: backend               # applies to backend pods only
+
+  policyTypes:
+    - Ingress
+    - Egress
+
+  ingress:
+    - from:
+      - podSelector:
+          matchLabels:
+            app: frontend        # ONLY accept traffic from frontend pods
+
+  egress:
+    - to:
+      - podSelector:
+          matchLabels:
+            app: mysql
+    - ports:
+      - port: 53
+        protocol: UDP

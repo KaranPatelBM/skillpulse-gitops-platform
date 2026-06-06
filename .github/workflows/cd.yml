@@ -1,0 +1,174 @@
+name: gitops-CD
+
+on:
+  workflow_run:
+    workflows: ["gitops-CI"]
+    types:
+      - completed
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read              # ← add this — needed to read CI workflow outputs
+
+concurrency:
+  group: gitops-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  # Fetch outputs from CI workflow
+  fetch-ci-outputs:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    outputs:
+      image_tag: ${{ steps.parse.outputs.image_tag }}
+      is_release: ${{ steps.parse.outputs.is_release }}
+
+    steps:
+      - name: Download CI outputs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-outputs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Parse outputs
+        id: parse
+        run: |
+          cat outputs.json
+          echo "image_tag=$(jq -r .image_tag outputs.json)" >> $GITHUB_OUTPUT
+          echo "is_release=$(jq -r .is_release outputs.json)" >> $GITHUB_OUTPUT
+
+  # JOB 2: Auto-update DEV
+  update-dev:
+    needs: fetch-ci-outputs
+    if: needs.fetch-ci-outputs.outputs.is_release == 'false'
+    runs-on: ubuntu-latest
+
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      BACKEND_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/skillpulse-backend
+      FRONTEND_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/skillpulse-frontend
+      BACKEND_MANIFEST: k8s/dev/backend/deployment.yml
+      FRONTEND_MANIFEST: k8s/dev/frontend/deployment.yml
+      IMAGE_TAG: ${{ needs.fetch-ci-outputs.outputs.image_tag }}
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update DEV image tags
+        run: |
+          sed -i "s|image: .*skillpulse-backend:.*|image: ${{ env.BACKEND_IMAGE }}:${{ env.IMAGE_TAG }}|g" ${{ env.BACKEND_MANIFEST }}
+          sed -i "s|image: .*skillpulse-frontend:.*|image: ${{ env.FRONTEND_IMAGE }}:${{ env.IMAGE_TAG }}|g" ${{ env.FRONTEND_MANIFEST }}
+
+      - name: Verify image tag updates
+        run: |
+          grep -q "${{ env.IMAGE_TAG }}" ${{ env.BACKEND_MANIFEST }} || \
+            (echo "❌ Backend manifest was not updated!" && exit 1)
+          grep -q "${{ env.IMAGE_TAG }}" ${{ env.FRONTEND_MANIFEST }} || \
+            (echo "❌ Frontend manifest was not updated!" && exit 1)
+          echo "✅ Both DEV manifests updated"
+
+      - name: Commit and Push
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+
+          git add ${{ env.BACKEND_MANIFEST }} ${{ env.FRONTEND_MANIFEST }}
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore(dev): update image tags to ${{ env.IMAGE_TAG }} [skip ci]"
+
+      - name: Push with retry
+        run: |
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && break
+            echo "Push attempt $i failed, retrying..."
+            sleep 5
+          done
+
+  # JOB 3: Open PROD PR on release
+  promote-prod:
+    needs: fetch-ci-outputs
+    if: needs.fetch-ci-outputs.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      BACKEND_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/skillpulse-backend
+      FRONTEND_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/skillpulse-frontend
+      BACKEND_MANIFEST: k8s/prod/backend/deployment.yml
+      FRONTEND_MANIFEST: k8s/prod/frontend/deployment.yml
+      RELEASE_TAG: ${{ needs.fetch-ci-outputs.outputs.image_tag }}
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create release branch
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git checkout -b release/prod-${{ env.RELEASE_TAG }}
+
+      - name: Update PROD image tags
+        run: |
+          sed -i "s|image: .*skillpulse-backend:.*|image: ${{ env.BACKEND_IMAGE }}:${{ env.RELEASE_TAG }}|g" ${{ env.BACKEND_MANIFEST }}
+          sed -i "s|image: .*skillpulse-frontend:.*|image: ${{ env.FRONTEND_IMAGE }}:${{ env.RELEASE_TAG }}|g" ${{ env.FRONTEND_MANIFEST }}
+
+      - name: Verify image tag updates
+        run: |
+          grep -q "${{ env.RELEASE_TAG }}" ${{ env.BACKEND_MANIFEST }} || \
+            (echo "❌ Backend PROD manifest not updated!" && exit 1)
+          grep -q "${{ env.RELEASE_TAG }}" ${{ env.FRONTEND_MANIFEST }} || \
+            (echo "❌ Frontend PROD manifest not updated!" && exit 1)
+          echo "✅ Both PROD manifests updated"
+
+      - name: Commit and push release branch
+        run: |
+          git add ${{ env.BACKEND_MANIFEST }} ${{ env.FRONTEND_MANIFEST }}
+          git commit -m "chore(prod): promote image tags to ${{ env.RELEASE_TAG }}"
+          git push origin release/prod-${{ env.RELEASE_TAG }}
+
+      - name: Open Pull Request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: release/prod-${{ env.RELEASE_TAG }}
+          base: main
+          title: "🚀 Promote ${{ env.RELEASE_TAG }} to PROD"
+          body: |
+            ## PROD Promotion — ${{ env.RELEASE_TAG }}
+
+            Automatically created by the CD pipeline.
+
+            ### Changes
+            - Updated `k8s/prod/backend/deployment.yml`
+            - Updated `k8s/prod/frontend/deployment.yml`
+
+            ### Image Tags
+            - Backend:  `${{ env.BACKEND_IMAGE }}:${{ env.RELEASE_TAG }}`
+            - Frontend: `${{ env.FRONTEND_IMAGE }}:${{ env.RELEASE_TAG }}`
+
+            ### Checklist before merging
+            - [ ] DEV verified and stable
+            - [ ] Release notes reviewed
+            - [ ] On-call team notified
+
+            > Merging this PR triggers ArgoCD to deploy to PROD.
+          labels: |
+            production
+            deployment
