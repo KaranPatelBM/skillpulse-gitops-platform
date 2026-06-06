@@ -23,7 +23,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: karanpatelbm2000/skillpulse-backend:main-a12bc34
+          image: karanpatelbm2000/skillpulse-backend:main-8204cb2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

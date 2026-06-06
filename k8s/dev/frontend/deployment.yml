@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: karanpatelbm2000/skillpulse-frontend:main-a12bc34
+          image: karanpatelbm2000/skillpulse-frontend:main-8204cb2
           imagePullPolicy: Always
           ports:
             - name: http
